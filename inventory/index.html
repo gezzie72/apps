@@ -401,6 +401,12 @@
   .docline .dl-amt>b{font-variant-numeric:tabular-nums; font-weight:700; font-size:15px}
   .docline .dl-del{align-self:end; width:34px; height:36px; border:1px solid var(--line2); background:var(--card); color:var(--muted); border-radius:8px; cursor:pointer; font-size:14px}
   .docline .dl-del:hover{color:var(--danger); border-color:var(--danger)}
+  .docline .dl-edit{display:grid; grid-template-columns:1fr 140px; gap:8px}
+  .docline .dl-edit input{font-size:14px; padding:8px 10px; min-width:0}
+  .docline .dl-edit .dl-namein{font-weight:600}
+  @media (max-width:520px){ .docline .dl-edit{grid-template-columns:1fr} }
+  .docline .dl-stock{font-size:11.5px; color:var(--muted); margin-top:4px}
+  .docline .dl-ctrl.enq{grid-template-columns:auto 1fr auto}
   .doctotals{margin-top:12px; padding-top:12px; border-top:2px solid var(--line2); font-size:14px}
   .doctotals .tl{display:flex; justify-content:space-between; padding:3px 0}
   .doctotals .tl.grand{font-weight:700; font-size:16px; border-top:1px solid var(--line); margin-top:4px; padding-top:8px}
@@ -427,6 +433,9 @@
     body > *{display:none !important}
     body > #printArea{display:block !important; color:#000; background:#fff; padding:6px 10px}
     #printArea h2{font-size:19px; margin:0 0 2px}
+    #printArea table.enqp td.fill{width:22%; border-bottom:1px solid #888}
+    #printArea table.enqp td{padding-top:11px; padding-bottom:11px}
+    #printArea .enqintro{font-size:12.5px; margin:0 0 10px}
     #printArea table.ledp th.n{text-align:right}
     #printArea table.ledp td.gap,#printArea table.ledp th.gap{border:none; width:4%}
     #printArea table.ledp td.it{white-space:normal; word-break:break-word}
@@ -576,6 +585,7 @@
     <button id="tabCatalogue" onclick="setTab('catalogue')">Catalogue</button>
     <button id="tabReports" onclick="setTab('reports')">Reports</button>
     <button id="tabQuote" onclick="setTab('quote')">Quotation</button>
+    <button id="tabEnq" onclick="setTab('enq')">Enquiry</button>
     <button id="tabPO" onclick="setTab('po')">Purchase order</button>
     <button id="tabInv" onclick="setTab('inv')">Invoice</button>
     <button id="tabOrders" onclick="setTab('orders')">Orders</button>
@@ -719,6 +729,50 @@
   </div>
 
   <!-- PURCHASE ORDER TAB -->
+  <!-- ENQUIRY TAB: price & availability enquiry to a supplier (no prices — the supplier fills them in) -->
+  <div id="paneEnq" hidden>
+    <div class="card pad">
+      <div class="row">
+        <div class="duo">
+          <div><label>Supplier (to)</label><input id="enqParty" list="supList" placeholder="Supplier name" autocomplete="off" oninput="docField('enq','party',this.value)"></div>
+          <div><label>Enquiry number</label><input id="enqRef" placeholder="auto" autocomplete="off" oninput="docField('enq','ref',this.value)"></div>
+        </div>
+        <div><label>Supplier address / details</label><textarea id="enqAddr" rows="2" oninput="docField('enq','address',this.value)"></textarea></div>
+        <div class="duo">
+          <div><label>Our account no.</label><input id="enqAccount" autocomplete="off" placeholder="account with supplier" oninput="docField('enq','account',this.value)"></div>
+          <div><label>Delivery to <span class="muted" style="font-weight:500">(if different)</span></label><input id="enqDeliverTo" autocomplete="off" placeholder="e.g. site postcode" oninput="docField('enq','deliverTo',this.value)"></div>
+        </div>
+        <div class="duo">
+          <div><label>Date</label><input id="enqDate" type="date" oninput="docField('enq','date',this.value)"></div>
+          <div><label>Reply by <span class="muted" style="font-weight:500">(optional)</span></label><input id="enqReplyBy" type="date" oninput="docField('enq','replyBy',this.value)"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card pad">
+      <div class="listhead" style="margin:0 0 8px"><span class="ttl">Items</span></div>
+      <div class="syncrow" style="margin:0 0 6px">
+        <button class="btn ghost sm" onclick="openPick('enq')">＋ Add item</button>
+        <button class="btn ghost sm" onclick="addBlankLine('enq')">＋ Other item</button>
+        <button class="btn ghost sm" onclick="addSupplierProducts('enq')">Add supplier's products</button>
+        <button class="btn ghost sm" onclick="addReorder('enq')">Add reorder items</button>
+      </div>
+      <div id="enqLines"></div>
+    </div>
+    <div class="card pad">
+      <label>Notes</label><textarea id="enqNotes" rows="2" placeholder="e.g. Please include carriage, quote for 10+ discount, alternative finishes welcome" oninput="docField('enq','notes',this.value)"></textarea>
+      <div class="trio" style="margin-top:12px">
+        <button class="btn ghost" onclick="clearDoc('enq')">Clear</button>
+        <button class="btn ghost" onclick="saveDoc('enq')">Save</button>
+        <button class="btn" onclick="printDoc('enq')">Print / PDF</button>
+      </div>
+    </div>
+    <div class="card pad">
+      <div class="listhead" style="margin:0 0 6px"><span class="ttl">Saved enquiries</span></div>
+      <div id="enqSaved"></div>
+    </div>
+    <div class="hint c">Ask a supplier for <b>prices and stock availability</b>. Add products from your stock or catalogue (or type in <b>other items</b>), then <b>Print / PDF</b> — the printout leaves <b>Unit price</b> and <b>Availability</b> blank for the supplier to fill in.</div>
+  </div>
+
   <div id="panePO" hidden>
     <div class="card pad">
       <div class="row">
@@ -1614,7 +1668,7 @@
   root.QR={ generate:encodeText };
 })(typeof module!=='undefined'?module.exports:(this.window=this.window||this));
 
-const APP_VER='v109 · 2026-11-25 · ledger profit / loss and margin %';
+const APP_VER='v110 · 2026-12-02 · new Enquiry tab (supplier price enquiry)';
 const DEFAULT_LOGO="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4MjAgMjAwIiBmb250LWZhbWlseT0iQXJpYWwsIEhlbHZldGljYSwgc2Fucy1zZXJpZiI+IDxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iZyIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzNDNUU3OSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzIwMzc0QSIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPiA8cmVjdCB4PSIxMiIgeT0iMjQiIHdpZHRoPSIxNTIiIGhlaWdodD0iMTUyIiByeD0iMzIiIGZpbGw9InVybCgjZykiLz4gPHJlY3QgeD0iNjAiIHk9IjUyIiB3aWR0aD0iNTYiIGhlaWdodD0iOTIiIHJ4PSI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iNSIvPiA8cmVjdCB4PSI3MCIgeT0iNjMiIHdpZHRoPSIzNiIgaGVpZ2h0PSIzMyIgcng9IjIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIzIiBvcGFjaXR5PSIwLjY1Ii8+IDxyZWN0IHg9IjcwIiB5PSIxMDIiIHdpZHRoPSIzNiIgaGVpZ2h0PSIzMyIgcng9IjIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIzIiBvcGFjaXR5PSIwLjY1Ii8+IDxjaXJjbGUgY3g9IjEwOCIgY3k9Ijk5IiByPSIzLjQiIGZpbGw9IiNmZmYiLz4gPGcgc3Ryb2tlPSIjOUZCQkQ0IiBzdHJva2Utd2lkdGg9IjQuNSIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj4gPGxpbmUgeDE9IjU0IiB5MT0iMTYwIiB4Mj0iMTIyIiB5Mj0iMTYwIi8+IDxwYXRoIGQ9Ik02MyAxNTEgTDUzIDE2MCBMNjMgMTY5Ii8+IDxwYXRoIGQ9Ik0xMTMgMTUxIEwxMjMgMTYwIEwxMTMgMTY5Ii8+IDwvZz4gPHRleHQgeD0iMTkwIiB5PSI5MiIgZm9udC1zaXplPSI0OCIgZm9udC13ZWlnaHQ9IjgwMCIgZmlsbD0iIzI2NDI1QSIgbGV0dGVyLXNwYWNpbmc9IjAuNSI+U0FGRSBTRUNVUkUgV0FMRVM8L3RleHQ+IDx0ZXh0IHg9IjE5MyIgeT0iMTMwIiBmb250LXNpemU9IjIwIiBmb250LXdlaWdodD0iNjAwIiBmaWxsPSIjNUU3NjkwIiBsZXR0ZXItc3BhY2luZz0iMi42Ij5ET09SIEhBUkRXQVJFIFNPTFVUSU9OUzwvdGV4dD4gPC9zdmc+";  // Safe Secure Wales default letterhead logo (used until a custom logo is uploaded)
 const BRAND_QR="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAAGQAQAAAACoxAthAAACpklEQVR42u2cTY6bQBCFXwES3jk3YHKSHikHA58scJLADTw7LDW8LLppiCeayWDLSTSvFxhhf5tSqerVDzbioyeDECFChPxDCMhNJCvZAACcj1dHkux/+bmMLOQ2ZHGzcDqzp98iJcN503mTf8rInxkpwocBKMf4LPddAeQeIJgN2QxgeAJAWUzI49JryRDNUJIjkLPN2YYka+yNPUIEY6/0KuRm5HQkL1ZfrPZAzpbmZllMyB3iWNRjKY4ByJlOj+2NjPzp9djF3vuZvR3HGkQ36wp0GYZMRhZyaxy7Ph6ObHOSbIHq+msZWcjHc+WRHNcnNdku947kjIpB+UMtNSG72x0I7Y7LITY9ct998wA6Q/UDYBYS7PEsiwnZg3AwlOSL2ZEccTKrfdJu7NMVPMtiQh6F2Jel0bFJspjsebI69TpojngxWUzIrjLhDAD1CJRs0sQqtDvmGPdCsXCWhBOytxSNXbVxHXeGmhSmybuQOyEXs8OSLiezAp3ZM+Amsyx5miSckP0bREGJ1eHqY65sc3JGNad6QblSyG258lWidGRrUZVVc+rfyshC9sSxEMTqETXZIC5AhtFATJTGHjjKx4TsRkoGPWYHIOfJzAp0BdyMKkgymiMH9S6EPFLCkRxRM3bVnIfzcf5ezWunV+lVyE0+xthMqxf9Ro+rFTWlVyG7y4R0GsTwlRY8+qWrpjJByO7J+7q1FsbukzlfYCoAc98zGIavsywm5I5I3CDK1z2iRZKZpTLh/RemZGQhGz22eTOlWZ4Hzc9NAFOuFHLfONaVbCezbG3Y9nGnQxYTchNSk7bdUgNg7GmWYTCtAwn5Sy9MhSHCUo2mqWg1A5qKCvnTF6Ze+dhairIJk/d82SACYFHIScIJ2YWY/udKiBAh/znyEy1OWGwyhIUpAAAAAElFTkSuQmCC";  // Safe Secure Wales website QR — shown on all printed/PDF documents
 const $=id=>document.getElementById(id);
@@ -1640,7 +1694,7 @@ function normalizeDoc(d, defVatOn){
   return {
     party:clean(d.party), address:clean(d.address), ref:clean(d.ref), date:clean(d.date), notes:clean(d.notes),
     account:clean(d.account), accountStatus:clean(d.accountStatus), payment:clean(d.payment), deliverTo:clean(d.deliverTo),
-    validUntil:clean(d.validUntil),
+    validUntil:clean(d.validUntil), replyBy:clean(d.replyBy),
     vatOn: d.vatOn==null ? !!defVatOn : !!d.vatOn,
     vatRate: d.vatRate==null ? 20 : num(d.vatRate),
     delivery: num(d.delivery),
@@ -1657,13 +1711,14 @@ function normalize(s){
   s.po=normalizeDoc(s.po,false);
   s.inv=normalizeDoc(s.inv,true);
   s.quote=normalizeDoc(s.quote,true);
-  s.seqPO=int(s.seqPO); s.seqInv=int(s.seqInv); s.seqQuote=int(s.seqQuote);
+  s.enq=normalizeDoc(s.enq,false);              // supplier price & availability enquiry
+  s.seqPO=int(s.seqPO); s.seqInv=int(s.seqInv); s.seqQuote=int(s.seqQuote); s.seqEnq=int(s.seqEnq);
   s.savedDocs=Array.isArray(s.savedDocs)?s.savedDocs.map(e=>{
-    const kind=['po','inv','quote'].includes(e.kind)?e.kind:'po';
+    const kind=['po','inv','quote','enq'].includes(e.kind)?e.kind:'po';
     return { id:clean(e.id)||('d'+Date.now()+Math.random().toString(36).slice(2,6)),
       kind, ref:clean(e.ref), party:clean(e.party), date:clean(e.date),
       status:(e.status==='won'||e.status==='lost')?e.status:'open',
-      total:num(e.total), savedAt:+e.savedAt||Date.now(), snapshot:normalizeDoc(e.snapshot, kind!=='po') };
+      total:num(e.total), savedAt:+e.savedAt||Date.now(), snapshot:normalizeDoc(e.snapshot, docVatDefault(kind)) };
   }):[];
   s.parties=(s.parties&&typeof s.parties==='object')?s.parties:{};
   Object.keys(s.parties).forEach(k=>{ const v=s.parties[k]||{}; s.parties[k]={name:clean(v.name),address:clean(v.address),account:clean(v.account),accountStatus:clean(v.accountStatus),payment:clean(v.payment),deliverTo:clean(v.deliverTo)}; });
@@ -2057,6 +2112,7 @@ function setTab(t){
   $('tabCatalogue').classList.toggle('on', t==='catalogue');
   $('tabReports').classList.toggle('on', t==='reports');
   $('tabQuote').classList.toggle('on', t==='quote');
+  $('tabEnq').classList.toggle('on', t==='enq');
   $('tabPO').classList.toggle('on', t==='po');
   $('tabInv').classList.toggle('on', t==='inv');
   $('tabOrders').classList.toggle('on', t==='orders');
@@ -2066,6 +2122,7 @@ function setTab(t){
   $('paneCatalogue').hidden=t!=='catalogue';
   $('paneReports').hidden=t!=='reports';
   $('paneQuote').hidden=t!=='quote';
+  $('paneEnq').hidden=t!=='enq';
   $('panePO').hidden=t!=='po';
   $('paneInv').hidden=t!=='inv';
   $('paneOrders').hidden=t!=='orders';
@@ -2130,6 +2187,7 @@ function render(){
   if(tab==='reports'){ renderReports(); return; }
   if(tab==='quote'){ renderDoc('quote'); return; }
   if(tab==='po'){ renderDoc('po'); return; }
+  if(tab==='enq'){ renderDoc('enq'); return; }
   if(tab==='inv'){ renderDoc('inv'); return; }
   if(tab==='orders'){ renderOrders(); return; }
   if(tab==='packing'){ renderPacking(); return; }
@@ -2508,11 +2566,15 @@ let pickTarget='po';
 const DOC={
   po:   {title:'Purchase Order', prefix:'PO',  seq:'seqPO',    partyLbl:'Supplier',   dueLbl:'Order total'},
   inv:  {title:'Invoice',        prefix:'INV', seq:'seqInv',   partyLbl:'Invoice to', dueLbl:'Amount due'},
-  quote:{title:'Quotation',      prefix:'QUO', seq:'seqQuote', partyLbl:'Quote to',   dueLbl:'Quotation total'}
+  quote:{title:'Quotation',      prefix:'QUO', seq:'seqQuote', partyLbl:'Quote to',   dueLbl:'Quotation total'},
+  enq:  {title:'Price Enquiry',  prefix:'ENQ', seq:'seqEnq',   partyLbl:'Supplier',   dueLbl:''}
 };
-function docState(kind){ return kind==='quote' ? state.quote : kind==='po' ? state.po : state.inv; }
-function setDocState(kind,doc){ if(kind==='po') state.po=doc; else if(kind==='quote') state.quote=doc; else state.inv=doc; }
-function docLabel(kind){ return kind==='po'?'purchase order':kind==='quote'?'quotation':'invoice'; }
+function docState(kind){ return kind==='quote' ? state.quote : kind==='po' ? state.po : kind==='enq' ? state.enq : state.inv; }
+function setDocState(kind,doc){ if(kind==='po') state.po=doc; else if(kind==='quote') state.quote=doc; else if(kind==='enq') state.enq=doc; else state.inv=doc; }
+function docLabel(kind){ return kind==='po'?'purchase order':kind==='quote'?'quotation':kind==='enq'?'enquiry':'invoice'; }
+// Supplier-facing documents (purchase order, enquiry) use cost prices and the supplier list.
+function docIsSupplier(kind){ return kind==='po' || kind==='enq'; }   // a function (hoisted): normalize() uses it at start-up
+function docVatDefault(kind){ return !docIsSupplier(kind); }
 function todayISO(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function docField(kind,key,val){
   const d=docState(kind); d[key]=clean(val);
@@ -3246,10 +3308,24 @@ function renderDoc(kind){
   const vc=$(P+'Vat'); if(vc) vc.checked=d.vatOn;
   const vr=$(P+'VatRate'); if(vr && document.activeElement!==vr) vr.value=d.vatRate;
   const partyNames=Object.values(state.parties).map(x=>x.name).filter(Boolean);
-  if(kind==='po'){ const dl=$('supList'); if(dl){ const names=[...new Set([...suppliers(), ...partyNames])].sort((a,b)=>a.localeCompare(b)); dl.innerHTML=names.map(s=>`<option value="${escapeHtml(s)}">`).join(''); } }
+  if(docIsSupplier(kind)){ const dl=$('supList'); if(dl){ const names=[...new Set([...suppliers(), ...partyNames])].sort((a,b)=>a.localeCompare(b)); dl.innerHTML=names.map(s=>`<option value="${escapeHtml(s)}">`).join(''); } }
   else{ const dl=$('custList'); if(dl){ const names=[...new Set(partyNames)].sort((a,b)=>a.localeCompare(b)); dl.innerHTML=names.map(s=>`<option value="${escapeHtml(s)}">`).join(''); } }
+  if(kind==='enq') setVal('enqReplyBy', d.replyBy);
   const box=$(P+'Lines');
-  if(!d.lines.length){ box.innerHTML='<div class="docempty">No items yet — tap <b>Add item</b> to pull them from your inventory.</div>'; }
+  if(!d.lines.length){ box.innerHTML='<div class="docempty">No items yet — tap <b>Add item</b> to pull them from your inventory'+(kind==='enq'?', or <b>Other item</b> to type one in':'')+'.</div>'; }
+  else if(kind==='enq'){
+    // enquiry lines: description & supplier code are editable (items you don't stock yet), no prices
+    box.innerHTML=d.lines.map((l,idx)=>{ const it=l.itemId&&!String(l.itemId).startsWith('cat:') ? state.items.find(x=>x.id===l.itemId) : null;
+      return `<div class="docline">
+      <div class="dl-edit"><input class="dl-namein" value="${escapeHtml(l.name||'')}" placeholder="Description" onchange="lineText('enq',${idx},'name',this.value)" aria-label="Description"><input value="${escapeHtml(l.sku||'')}" placeholder="Supplier code" onchange="lineText('enq',${idx},'sku',this.value)" aria-label="Supplier code"></div>
+      ${it?`<div class="dl-stock">We hold ${int(it.qty)} · reorder at ${int(it.reorder)}</div>`:''}
+      <div class="dl-ctrl enq">
+        <label class="dl-f"><span>Qty</span><input type="number" min="0" step="1" inputmode="numeric" value="${l.qty}" onchange="lineQty('enq',${idx},this.value)" aria-label="Quantity"></label>
+        <div></div>
+        <button class="dl-del" onclick="removeLine('enq',${idx})" aria-label="Remove line" title="Remove line">🗑</button>
+      </div>
+    </div>`; }).join('');
+  }
   else{
     box.innerHTML=d.lines.map((l,idx)=>`<div class="docline">
       <div class="dl-main"><div class="dl-name">${escapeHtml(l.name)||'<span style="opacity:.6">(no name)</span>'}</div>${l.sku?`<div class="dl-sub">#${escapeHtml(l.sku)}</div>`:''}</div>
@@ -3275,6 +3351,9 @@ function renderDocTotals(kind){
 }
 function lineQty(kind,idx,val){ const d=docState(kind); if(!d.lines[idx])return; d.lines[idx].qty=Math.max(0,int(val)); save(); renderDoc(kind); }
 function linePrice(kind,idx,val){ const d=docState(kind); if(!d.lines[idx])return; d.lines[idx].price=Math.max(0,num(val)); save(); renderDoc(kind); }
+function lineText(kind,idx,key,val){ const d=docState(kind); if(!d.lines[idx])return; d.lines[idx][key]=clean(val); save(); }
+function addBlankLine(kind){ const d=docState(kind); d.lines.push({ itemId:'', name:'', sku:'', qty:1, price:0 }); save(); renderDoc(kind);
+  const ins=document.querySelectorAll('#'+kind+'Lines .dl-namein'); if(ins.length) ins[ins.length-1].focus(); }
 function removeLine(kind,idx){ docState(kind).lines.splice(idx,1); save(); renderDoc(kind); }
 function addLineFromItem(kind,id){
   const it=state.items.find(x=>x.id===id); if(!it) return;
@@ -3282,8 +3361,8 @@ function addLineFromItem(kind,id){
   if(existing){ existing.qty=(int(existing.qty)||0)+1; }
   else{
     let qty=1;
-    if(kind==='po' && statusOf(it)!=='ok' && it.reorder>0) qty=Math.max(it.reorder-it.qty,1);
-    const price = kind==='po' ? num(it.cost) : (num(it.price)||num(it.cost));
+    if(docIsSupplier(kind) && statusOf(it)!=='ok' && it.reorder>0) qty=Math.max(it.reorder-it.qty,1);
+    const price = docIsSupplier(kind) ? num(it.cost) : (num(it.price)||num(it.cost));
     d.lines.push({ itemId:id, name:(clean(it.colour)?it.name+' — '+clean(it.colour):it.name), sku:clean(it.sku), qty, price });
   }
   save(); renderDoc(kind); toast(clean(it.name)+' added');
@@ -3310,7 +3389,7 @@ function addSupplierProducts(kind){
   list.forEach(c=>{
     const id = c._src==='stock' ? c.id : 'cat:'+c.id;
     if(d.lines.some(l=>l.itemId===id)) return;
-    const price = kind==='po' ? num(c.cost) : (num(c.price)||num(c.cost));
+    const price = docIsSupplier(kind) ? num(c.cost) : (num(c.price)||num(c.cost));
     d.lines.push({ itemId:id, name:(clean(c.colour)?c.name+' — '+clean(c.colour):c.name), sku:clean(c.sku), qty:1, price });
     added++;
   });
@@ -3320,14 +3399,14 @@ function addSupplierProducts(kind){
 }
 function clearDoc(kind){
   if(docState(kind).lines.length && !confirm('Clear this '+docLabel(kind)+'?')) return;
-  setDocState(kind, normalizeDoc({}, kind!=='po'));
+  setDocState(kind, normalizeDoc({}, docVatDefault(kind)));
   save(); renderDoc(kind);
 }
 function saveDoc(kind){
   const d=docState(kind);
   if(!d.lines.length){ toast('Add at least one item first.'); return; }
   if(!clean(d.ref)){ const cfg=DOC[kind]; state[cfg.seq]++; d.ref=cfg.prefix+'-'+String(state[cfg.seq]).padStart(4,'0'); }
-  const snap=JSON.parse(JSON.stringify(normalizeDoc(d, kind!=='po')));
+  const snap=JSON.parse(JSON.stringify(normalizeDoc(d, docVatDefault(kind))));
   const total=docTotals(kind).total;
   state.savedDocs=state.savedDocs||[];
   const existing=state.savedDocs.find(x=>x.kind===kind && x.ref===d.ref);
@@ -3339,13 +3418,13 @@ function saveDoc(kind){
 }
 function recallDoc(id){
   const e=(state.savedDocs||[]).find(x=>x.id===id); if(!e) return;
-  const doc=normalizeDoc(JSON.parse(JSON.stringify(e.snapshot)), e.kind!=='po');
+  const doc=normalizeDoc(JSON.parse(JSON.stringify(e.snapshot)), docVatDefault(e.kind));
   setDocState(e.kind, doc);
   save(); setTab(e.kind); toast('Loaded '+e.ref);
 }
 function duplicateSavedDoc(id){
   const e=(state.savedDocs||[]).find(x=>x.id===id); if(!e) return;
-  const doc=normalizeDoc(JSON.parse(JSON.stringify(e.snapshot)), e.kind!=='po');
+  const doc=normalizeDoc(JSON.parse(JSON.stringify(e.snapshot)), docVatDefault(e.kind));
   doc.ref=''; doc.date=todayISO();                 // fresh copy: new number, today's date
   if(e.kind==='quote'){ const dt=new Date(); dt.setDate(dt.getDate()+30); doc.validUntil=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0'); }
   setDocState(e.kind, doc);
@@ -3457,7 +3536,7 @@ function renderSavedDocs(kind){
         <option value="won"${st==='won'?' selected':''}>Won</option>
         <option value="lost"${st==='lost'?' selected':''}>Lost</option></select></div>`;
     }
-    return `<div class="mv-row"><div class="mv-l"><div class="mv-name">${escapeHtml(e.ref)} <span style="color:var(--muted);font-weight:600">${money(e.total)}</span>${badge}</div><div class="mv-sub">${escapeHtml(sub)}</div>${statusLine}</div>
+    return `<div class="mv-row"><div class="mv-l"><div class="mv-name">${escapeHtml(e.ref)} ${kind==='enq'?'':`<span style="color:var(--muted);font-weight:600">${money(e.total)}</span>`}${badge}</div><div class="mv-sub">${escapeHtml(sub)}</div>${statusLine}</div>
       <span style="display:flex; gap:6px; flex:none"><button class="btn ghost sm" onclick="recallDoc('${e.id}')">Recall</button><button class="btn ghost sm" onclick="duplicateSavedDoc('${e.id}')">Duplicate</button><button class="btn ghost sm" onclick="deleteSavedDoc('${e.id}')" aria-label="Delete saved">✕</button></span></div>`;
   }).join('');
   box.innerHTML=html;
@@ -3468,11 +3547,11 @@ function renderPick(){
   const m=v=>(v||'').toLowerCase().includes(q);
   const stock=state.items.slice().sort((a,b)=>a.name.localeCompare(b.name))
     .filter(i=>!q||[i.name,i.sku,i.category,i.colour,i.location,i.supplier,i.barcode].some(m))
-    .map(i=>({src:'item', id:i.id, name:i.name, unit:pickTarget==='po'?i.cost:(i.price||i.cost),
+    .map(i=>({src:'item', id:i.id, name:i.name, unit:docIsSupplier(pickTarget)?i.cost:(i.price||i.cost),
       sub:[i.sku?'#'+i.sku:'', i.colour||'', i.category||'', i.qty+' in stock'].filter(Boolean).join(' · ')}));
   const cat=(state.catalogue||[]).slice().sort((a,b)=>a.name.localeCompare(b.name))
     .filter(c=>!q||[c.name,c.sku,c.colour,c.category].some(m))
-    .map(c=>({src:'cat', id:c.id, name:c.name, unit:pickTarget==='po'?c.cost:(c.price||c.cost),
+    .map(c=>({src:'cat', id:c.id, name:c.name, unit:docIsSupplier(pickTarget)?c.cost:(c.price||c.cost),
       sub:[c.sku?'#'+c.sku:'', c.colour||'', c.category||''].filter(Boolean).join(' · ')}));
   const el=$('pickList');
   if(!stock.length && !cat.length){
@@ -3493,7 +3572,7 @@ function addLineFromCatalogue(kind,id){
   const key='cat:'+id, d=docState(kind), existing=d.lines.find(l=>l.itemId===key);
   if(existing){ existing.qty=(int(existing.qty)||0)+1; }
   else{
-    const price = kind==='po' ? num(c.cost) : (num(c.price)||num(c.cost));
+    const price = docIsSupplier(kind) ? num(c.cost) : (num(c.price)||num(c.cost));
     d.lines.push({ itemId:key, name:(clean(c.colour)?c.name+' — '+clean(c.colour):c.name), sku:clean(c.sku), qty:1, price });
   }
   save(); renderDoc(kind); toast(clean(c.name)+' added');
@@ -3511,6 +3590,7 @@ function printDoc(kind){
   // letterhead: business (left) + document meta (right)
   let meta='<tr><td>Number</td><th>'+escapeHtml(d.ref)+'</th></tr><tr><td>Date</td><th>'+escapeHtml(dateStr)+'</th></tr>';
   if(kind==='quote' && clean(d.validUntil)) meta+='<tr><td>Valid until</td><th>'+escapeHtml(fmtDate(d.validUntil))+'</th></tr>';
+  if(kind==='enq' && clean(d.replyBy)) meta+='<tr><td>Reply by</td><th>'+escapeHtml(fmtDate(d.replyBy))+'</th></tr>';
   if(clean(d.account)) meta+='<tr><td>Account</td><th>'+escapeHtml(d.account)+'</th></tr>';
   if(clean(d.accountStatus)) meta+='<tr><td>Status</td><th>'+escapeHtml(d.accountStatus)+'</th></tr>';
   const contact=[];
@@ -3532,6 +3612,18 @@ function printDoc(kind){
     +'<div class="pparty"><div class="lbl">'+cfg.partyLbl+'</div><div class="nm">'+escapeHtml(d.party||'—')+'</div>'+(clean(d.address)?'<div>'+escapeHtml(d.address)+'</div>':'')+'</div>'
     +(clean(d.deliverTo)?'<div class="pparty"><div class="lbl">Deliver to</div><div>'+escapeHtml(d.deliverTo)+'</div></div>':'<div class="pparty"><div class="lbl">Deliver to</div><div style="color:#999">As above</div></div>')
     +'</div>';
+  if(kind==='enq'){
+    // price enquiry: quantities & descriptions only — unit price and availability left blank for the supplier
+    const rows=d.lines.map((l,idx)=>'<tr><td class="n muted">'+(idx+1)+'</td><td class="n">'+(int(l.qty)||0)+'</td><td>'+escapeHtml(l.name||'')+'</td><td>'+escapeHtml(l.sku||'')+'</td><td class="fill"></td><td class="fill"></td></tr>').join('');
+    html+='<div class="enqintro">Please quote your best <b>unit price</b> and <b>stock availability</b> (or lead time) for the following'+(clean(d.replyBy)?', by <b>'+escapeHtml(fmtDate(d.replyBy))+'</b>':'')+':</div>';
+    html+='<table class="enqp"><thead><tr><th class="n">#</th><th class="n">Qty</th><th>Description</th><th>Code</th><th>Unit price £</th><th>Availability / lead time</th></tr></thead><tbody>'+rows+'</tbody></table>';
+    if(clean(d.notes)) html+='<div class="docnotes"><b>Notes:</b> '+escapeHtml(d.notes)+'</div>';
+    html+='<div class="pfooter">'+totalItems+' item'+(totalItems===1?'':'s')+' across '+d.lines.length+' line'+(d.lines.length===1?'':'s')+' · Prices excl. VAT please, with carriage shown separately.  Thank you — Safe Secure Wales</div>';
+    const pa=$('printArea'); pa.classList.remove('land'); pa.innerHTML=html;
+    const sd=$('shareDlg'); if(sd && sd.open) sd.close();
+    setTimeout(()=>window.print(),80);
+    return;
+  }
   // line items
   let rows='';
   d.lines.forEach((l,idx)=>{ const amt=(int(l.qty)||0)*(num(l.price)||0);
