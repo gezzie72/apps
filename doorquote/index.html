@@ -94,6 +94,18 @@
   .stbadge.won{background:rgba(22,163,74,.18);color:#4ade80}
   .stbadge.lost{background:rgba(255,107,107,.18);color:#ff9b9b}
   .statussel{width:auto;flex-shrink:0;padding:7px 8px;font-size:12px;font-weight:600}
+  .qlcharts{margin:0 0 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+  .qlcharts>summary{cursor:pointer;padding:11px 14px;font-weight:600;font-size:13.5px;list-style:none;display:flex;align-items:center;gap:8px}
+  .qlcharts>summary::-webkit-details-marker{display:none}
+  .qlcharts>summary::after{content:"▸";margin-left:auto;color:var(--muted);transition:transform .15s}
+  .qlcharts[open]>summary::after{transform:rotate(90deg)}
+  .qlcharts-in{padding:0 10px 2px}
+  .qlchips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+  .qlchip{border:1px solid var(--line);background:var(--panel2);color:var(--muted);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+  .qlchip b{font-weight:700;margin-left:2px;color:var(--text)}
+  .qlchip.on{border-color:var(--accent);color:var(--text);background:color-mix(in srgb,var(--accent) 18%,transparent)}
+  .qlchip.won.on{border-color:#16a34a;background:color-mix(in srgb,#16a34a 18%,transparent)}
+  .qlchip.lost.on{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 16%,transparent)}
   .statussel.st-won{border-color:#16a34a;color:#4ade80}
   .statussel.st-lost{border-color:var(--danger);color:#ff9b9b}
   /* INV / TRK allocation indicators on won quotes */
@@ -1165,21 +1177,51 @@ function saveCurrentQuote(){
   savedQuotes.push(snapshot); bumpSeqFor(snapshot.ref); saveQuotes(); saveQuote();
   toast(`Saved “${quoteName(snapshot)}”`);
 }
+// Saved quotes: search + Open/Won/Lost filter; the sales charts sit folded away above.
+let qlSearch = "", qlFilter = "all", qlCharts = false;
+function qlMatches(q){
+  if(qlFilter!=="all" && qStatus(q)!==qlFilter) return false;
+  const t = qlSearch.trim().toLowerCase(); if(!t) return true;
+  return [quoteName(q), q.ref, q.customer, q.project, q.email, q.invoiceNo, q.trackingNo]
+    .some(v => (v||"").toString().toLowerCase().includes(t));
+}
+function qlChipsHtml(){
+  const n = {all:savedQuotes.length, open:0, won:0, lost:0};
+  savedQuotes.forEach(q=>{ n[qStatus(q)]++; });
+  return [["all","All"],["open","Open"],["won","Won"],["lost","Lost"]].map(([k,lab])=>
+    `<button type="button" class="qlchip ${k}${qlFilter===k?" on":""}" data-qlf="${k}" aria-pressed="${qlFilter===k}">${lab} <b>${n[k]}</b></button>`).join("");
+}
+function renderQuoteListBox(){
+  const box = $("quoteListBox"); if(!box) return;
+  const rows = [...savedQuotes].sort((a,b)=>(b.updated||b.created||0)-(a.updated||a.created||0)).filter(qlMatches);
+  box.innerHTML = rows.length ? rows.map(quoteRowHtml).join("")
+    : `<div class="empty">${qlSearch.trim() ? "No quotes match “"+esc(qlSearch.trim())+"”"+(qlFilter!=="all"?" in "+qlFilter:"")+"." : "No "+qlFilter+" quotes."}</div>`;
+  const cnt = $("qlCount"); if(cnt) cnt.textContent = rows.length===savedQuotes.length ? "" : `Showing ${rows.length} of ${savedQuotes.length}`;
+  const ch = $("qlChips"); if(ch){ ch.innerHTML = qlChipsHtml(); ch.querySelectorAll("[data-qlf]").forEach(b=>b.onclick=()=>{ qlFilter=b.dataset.qlf; renderQuoteListBox(); }); }
+  box.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openSavedQuote(b.dataset.open));
+  box.querySelectorAll("[data-dup]").forEach(b=>b.onclick=()=>duplicateSaved(b.dataset.dup));
+  box.querySelectorAll("[data-lock]").forEach(b=>b.onclick=()=>toggleLock(b.dataset.lock));
+  box.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>deleteSaved(b.dataset.del));
+  box.querySelectorAll("[data-status]").forEach(s=>s.onchange=()=>setQuoteStatus(s.dataset.status, s.value));
+}
 function openQuotesList(){
-  const rows = [...savedQuotes].sort((a,b)=>(b.updated||b.created||0)-(a.updated||a.created||0));
+  const any = savedQuotes.length>0;
   $("modalRoot").innerHTML = `
   <div class="overlay" id="overlay">
     <div class="modal" style="max-width:560px">
       <h2>📁 Saved quotes</h2>
-      <p style="color:var(--muted);font-size:13px;margin:-8px 0 16px;line-height:1.5">
-        ${rows.length ? "Open a quote to load it into the editor. Stored on this device."
-                      : "No saved quotes yet — build a quote and hit 💾 Save."}</p>
-      ${salesSummaryHtml()}
-      ${spendChartHtml()}
-      ${rows.length ? '<div id="quoteBulk" style="display:flex;align-items:center;gap:10px;justify-content:flex-end;margin:0 0 8px"></div>' : ''}
-      <div class="catlist" id="quoteListBox">
-        ${rows.map(quoteRowHtml).join("")}
-      </div>
+      <p style="color:var(--muted);font-size:13px;margin:-8px 0 14px;line-height:1.5">
+        ${any ? "Open a quote to load it into the editor. Stored on this device."
+              : "No saved quotes yet — build a quote and hit 💾 Save."}</p>
+      ${any ? `<details class="qlcharts" id="qlCharts"${qlCharts?" open":""}><summary>📊 Sales summary &amp; spend by customer</summary>
+        <div class="qlcharts-in">${salesSummaryHtml()}${spendChartHtml()}</div></details>
+      <div class="field" style="margin-bottom:10px"><input id="qlSearchIn" placeholder="🔍 Search customer, project, quote no., invoice…" value="${esc(qlSearch)}" autocomplete="off"></div>
+      <div class="qlchips" id="qlChips" role="group" aria-label="Filter by status"></div>
+      <div style="display:flex;align-items:center;gap:10px;justify-content:space-between;margin:0 0 8px">
+        <span id="qlCount" style="color:var(--muted);font-size:12px"></span>
+        <div id="quoteBulk" style="display:flex;align-items:center;gap:10px"></div>
+      </div>` : ""}
+      <div class="catlist" id="quoteListBox"></div>
       <div class="modal-actions" style="margin-top:16px">
         <button class="primary flex1" onclick="closeModal()">Done</button>
       </div>
@@ -1187,12 +1229,9 @@ function openQuotesList(){
   </div>`;
   bindOverlayClose();
   const pb = $("spendPrintBtn"); if(pb) pb.onclick = printSpend;
-  const box = $("quoteListBox");
-  box.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openSavedQuote(b.dataset.open));
-  box.querySelectorAll("[data-dup]").forEach(b=>b.onclick=()=>duplicateSaved(b.dataset.dup));
-  box.querySelectorAll("[data-lock]").forEach(b=>b.onclick=()=>toggleLock(b.dataset.lock));
-  box.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>deleteSaved(b.dataset.del));
-  box.querySelectorAll("[data-status]").forEach(s=>s.onchange=()=>setQuoteStatus(s.dataset.status, s.value));
+  const det = $("qlCharts"); if(det) det.ontoggle = ()=>{ qlCharts = det.open; };
+  const si = $("qlSearchIn"); if(si) si.oninput = e=>{ qlSearch = e.target.value; renderQuoteListBox(); };
+  renderQuoteListBox();
   updateQuoteLockAllBtn();
 }
 function updateQuoteLockAllBtn(){
@@ -2187,7 +2226,7 @@ if(GH.connected && GH.auto) syncPull(false, true).catch(()=>{});
 
 window.addEventListener("error",e=>{ try{ toast("⚠ "+(e.message||e.type)); }catch{} });
 
-const VERSION = "v70 · 2026-12-10 · notes on catalogue items";
+const VERSION = "v71 · 2026-12-10 · saved quotes: search, status filter, charts folded away";
 $("ver").textContent = VERSION;
 
 /* PWA service worker — auto-update: when a new version activates, reload once
