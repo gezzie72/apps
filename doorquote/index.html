@@ -84,6 +84,15 @@
   .spendbar i.wl-won{background:#16a34a}
   .spendbar i.wl-lost{background:var(--danger)}
   .spendbar i.wl-open{background:var(--muted)}
+  /* won / open / lost split bars (spend by customer) — same colours as the won/lost chart */
+  .spend-stack{display:flex;height:100%;border-radius:6px;overflow:hidden}
+  .spend-stack i{display:block;height:100%;border-radius:0}
+  .spend-won{background:#16a34a!important}
+  .spend-open{background:var(--muted)!important}
+  .spend-lost{background:var(--danger)!important}
+  .spend-key{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted)}
+  .spend-key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-left:6px}
+  .spend-key i:first-child{margin-left:0}
   .qrow{flex-wrap:wrap;align-items:center}
   /* saved-quote rows reuse .catrow; give the name/details their own full-width
      line so the status/price/buttons wrap beneath instead of crushing it. */
@@ -346,6 +355,15 @@
   #spendReport .sr-bar.sr-won{background:#16a34a}
   #spendReport .sr-bar.sr-lost{background:#d64545}
   #spendReport .sr-bar.sr-open{background:#9aa3b2}
+  #spendReport .sr-stack{display:inline-flex;height:11px;min-width:3px;border-radius:3px;overflow:hidden;vertical-align:middle}
+  #spendReport .sr-stack i{display:block;height:100%}
+  #spendReport .sr-won{background:#16a34a}
+  #spendReport .sr-open{background:#9aa3b2}
+  #spendReport .sr-lost{background:#d64545}
+  #spendReport .sr-key{display:inline-flex;align-items:center;gap:4px;margin-left:10px;font-size:8.5px;font-weight:600;letter-spacing:0;text-transform:none;color:#555}
+  #spendReport .sr-key i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-left:5px}
+  #spendReport .sr-key i:first-child{margin-left:0}
+  #spendReport th .sr-key{color:#fff}
   #spendReport .sr-profit{margin-top:8px;font-size:11px;color:#222}
   #spendReport .sr-profit b{color:var(--teal)}
   #spendReport .sr-profit span{color:var(--brandgrey)}
@@ -1293,12 +1311,13 @@ function salesSummaryHtml(){
 function topItems(onlyWon){
   const map = {};
   savedQuotes.forEach(q=>{
-    if(onlyWon && qStatus(q)!=="won") return;
+    const st = qStatus(q);
+    if(onlyWon && st!=="won") return;
     (q.lines||[]).forEach(l=>{
       const name = (l.desc||"").trim(); if(!name) return;
       const qty = Number(l.qty)||0, val = qty*(Number(l.unit)||0);
-      if(!map[name]) map[name] = {name, qty:0, value:0};
-      map[name].qty += qty; map[name].value += val;
+      if(!map[name]) map[name] = {name, qty:0, value:0, won:0, open:0, lost:0};
+      map[name].qty += qty; map[name].value += val; map[name][st] += qty;   // qty split by quote status
     });
   });
   return Object.values(map).filter(i=>i.qty>0).sort((a,b)=>b.qty-a.qty);
@@ -1309,10 +1328,21 @@ function spendByCustomer(){
   const map = {};
   savedQuotes.forEach(q=>{
     const nm = (q.customer||"").trim() || "—";
-    map[nm] = (map[nm]||0) + computeTotals(q).sub;
+    const m = map[nm] || (map[nm] = {name:nm, total:0, won:0, open:0, lost:0});
+    const v = computeTotals(q).sub;
+    m.total += v; m[qStatus(q)] += v;            // spend split by quote status (won / open / lost)
   });
-  return Object.entries(map).map(([name,total])=>({name,total})).sort((a,b)=>b.total-a.total);
+  return Object.values(map).sort((a,b)=>b.total-a.total);
 }
+/* One bar split into the won / open / lost colours. Its length is total/max; the
+   coloured parts share it in proportion. cls: "spend" (screen) or "sr" (report). */
+function stackBar(d, max, cls){
+  const tot = (d.won||0)+(d.open||0)+(d.lost||0);
+  const w = Math.max(3, Math.round(tot/(max||1)*100));
+  const seg = k => (d[k]>0 && tot>0) ? `<i class="${cls}-${k}" style="width:${(d[k]/tot*100).toFixed(2)}%" title="${k}"></i>` : "";
+  return `<span class="${cls}-stack" style="width:${w}%">${seg("won")}${seg("open")}${seg("lost")}</span>`;
+}
+const STATUS_KEY = cls => `<span class="${cls}-key"><i class="${cls}-won"></i>Won <i class="${cls}-open"></i>Open <i class="${cls}-lost"></i>Lost</span>`;
 function spendChartHtml(){
   const data = spendByCustomer();
   if(!data.length || data.every(d=>d.total===0)) return "";
@@ -1324,9 +1354,10 @@ function spendChartHtml(){
       <span class="sh-sub">— goods only, excl. delivery &amp; VAT · total ${money(grand)}</span>
       <button class="btn small" type="button" id="spendPrintBtn" title="Print / save this as a PDF report">🖨 Print</button>
     </div>
+    <div style="margin:0 0 8px">${STATUS_KEY("spend")}</div>
     ${data.map(d=>`<div class="spendrow">
-      <div class="spendname" title="${esc(d.name)}">${esc(d.name)}</div>
-      <div class="spendbar"><i style="width:${Math.max(3,Math.round(d.total/max*100))}%"></i></div>
+      <div class="spendname" title="${esc(d.name)} — won ${money(d.won)} · open ${money(d.open)} · lost ${money(d.lost)}">${esc(d.name)}</div>
+      <div class="spendbar">${stackBar(d,max,"spend")}</div>
       <div class="spendval">${money(d.total)}</div>
     </div>`).join("")}
   </div>`;
@@ -1346,16 +1377,16 @@ function printSpend(){
     <td class="sr-barcell"><span class="sr-bar sr-${cls}" style="width:${Math.max(3,Math.round(val/wlMax*100))}%"></span></td>
     <td class="num">${n}</td>
     <td class="num">${money(val)}</td></tr>`;
-  const itemsTable = (title, items)=>{
+  const itemsTable = (title, items, key=true)=>{
     items = items.slice(0,10); if(!items.length) return "";
     const imax = Math.max(...items.map(i=>i.qty),1);
     return `<h2 class="sr-h2">${title}</h2>
       <table class="sr-table">
-        <thead><tr><th>Item</th><th class="sr-barcol">Qty</th><th class="num">Qty</th><th class="num">Value</th></tr></thead>
+        <thead><tr><th>Item</th><th class="sr-barcol">Qty ${key?STATUS_KEY("sr"):""}</th><th class="num">Qty</th><th class="num">Value</th></tr></thead>
         <tbody>
           ${items.map(i=>`<tr>
             <td>${esc(i.name)}</td>
-            <td class="sr-barcell"><span class="sr-bar" style="width:${Math.max(3,Math.round(i.qty/imax*100))}%"></span></td>
+            <td class="sr-barcell">${stackBar(i,imax,"sr")}</td>
             <td class="num">${i.qty}</td>
             <td class="num">${money(i.value)}</td></tr>`).join("")}
         </tbody>
@@ -1379,17 +1410,17 @@ function printSpend(){
     ${ss.wonCost>0 ? `<div class="sr-profit">Profit on won business: <b>${money(ss.wonProfit)}</b> · ${ss.wonMargin.toFixed(0)}% margin <span>(revenue ${money(ss.won)} − cost ${money(ss.wonCost)})</span></div>` : ""}
     <h2 class="sr-h2">Spend by customer</h2>
     <table class="sr-table">
-      <thead><tr><th>Customer</th><th class="sr-barcol">Share</th><th class="num">Spend</th></tr></thead>
+      <thead><tr><th>Customer</th><th class="sr-barcol">Share ${STATUS_KEY("sr")}</th><th class="num">Spend</th></tr></thead>
       <tbody>
         ${data.map(d=>`<tr>
           <td>${esc(d.name)}</td>
-          <td class="sr-barcell"><span class="sr-bar" style="width:${Math.max(3,Math.round(d.total/max*100))}%"></span></td>
+          <td class="sr-barcell">${stackBar(d,max,"sr")}</td>
           <td class="num">${money(d.total)}</td></tr>`).join("")}
         <tr class="sr-total"><td>Total</td><td></td><td class="num">${money(grand)}</td></tr>
       </tbody>
     </table>
     ${itemsTable("Most quoted items", topItems(false))}
-    ${itemsTable("Most items won", topItems(true))}`;
+    ${itemsTable("Most items won", topItems(true), false)}`;
   document.body.classList.add("spendmode");
   const cleanup = ()=>{ document.body.classList.remove("spendmode"); window.removeEventListener("afterprint", cleanup); };
   window.addEventListener("afterprint", cleanup);
@@ -2226,7 +2257,7 @@ if(GH.connected && GH.auto) syncPull(false, true).catch(()=>{});
 
 window.addEventListener("error",e=>{ try{ toast("⚠ "+(e.message||e.type)); }catch{} });
 
-const VERSION = "v71 · 2026-12-10 · saved quotes: search, status filter, charts folded away";
+const VERSION = "v72 · 2026-12-10 · sales report: won / open / lost colours on every chart";
 $("ver").textContent = VERSION;
 
 /* PWA service worker — auto-update: when a new version activates, reload once
