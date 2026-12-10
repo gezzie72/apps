@@ -6,11 +6,11 @@
 <meta name="theme-color" content="#0a0e19">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="description" content="TFP fire-door seal coverage calculator — leaf dimensions and door quantities to metres and rolls to order.">
+<meta name="description" content="All Seal Coverage — door seal calculator: leaf dimensions and door quantities to metres and rolls or coils to order.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>[hidden]{display:none!important}img{max-width:100%}html,body{margin:0}</style>
-<title>TFP Seal Coverage</title>
+<title>All Seal Coverage</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap">
@@ -80,6 +80,7 @@
     background: rgba(245,166,35,.06); border-radius: 3px; padding: 4px 8px;
   }
   .cname { font-family: var(--sans); font-weight: 800; font-size: 21px; letter-spacing: -.01em; color: #fff; margin-top: 12px; }
+  .cfire { font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #ff7a6b; margin-top: 4px; }
   .leaf { flex: none; }
 
   /* Edge input rows */
@@ -191,10 +192,11 @@
     body > .wrap, .redline, #bk-btn, #bk-panel { display: none !important; }
     #printArea { display: block !important; }
   }
-  #printArea { font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; color: #000; padding: 6px 10px; }
+  #printArea { font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; color: #000; padding: 6px 10px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   #printArea .ps-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; border-bottom: 3px solid #C4402F; padding-bottom: 10px; margin-bottom: 14px; }
   #printArea .ps-brand { display: flex; flex-direction: column; gap: 4px; }
-  #printArea .ps-tfp { align-self: flex-start; background: #C4402F; color: #fff; font-weight: 800; font-size: 26px; line-height: 1; letter-spacing: 1.5px; padding: 7px 13px; border-radius: 4px; }
+  #printArea .ps-tfp { align-self: flex-start; background: #C4402F; color: #fff; font-weight: 800; font-size: 19px; line-height: 1; letter-spacing: .5px; padding: 8px 13px; border-radius: 4px; white-space: nowrap; }
+  #printArea .ps-fire { display: block; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: #C4402F; margin-top: 2px; }
   #printArea .ps-bsub { font-size: 10px; text-transform: uppercase; letter-spacing: 2px; color: #C4402F; font-weight: 700; }
   #printArea .ps-doc { text-align: right; }
   #printArea .ps-title { font-size: 20px; font-weight: 800; }
@@ -218,7 +220,7 @@
   <header class="head">
     <div class="head-main">
       <div class="eyebrow">Door Seal Estimator // Material Takeoff</div>
-      <h1>TFP Seal Coverage Calculator</h1>
+      <h1>All Seal Coverage Calculator</h1>
       <p class="intro">Enter leaf dimensions and door quantities for each seal type to calculate metres of material required and rolls or coils to order. A 5% cutting allowance is applied automatically.</p>
     </div>
     <div class="head-actions">
@@ -289,7 +291,7 @@
     <div class="note"><b>Note —</b> 15×2 TFPS and Flipper TFPS door quantities are linked to the 25×2 TFPS quantity by default, since they are typically ordered against the same doorset run. Use "Independent qty" to override.</div>
     <div class="note"><b>Note —</b> "Rolls/coils/lengths to order" is rounded up to the nearest whole unit for practical purchasing; the exact calculated value is shown alongside it.</div>
   </div>
-  <footer class="appver" id="appVer">TFP Seal Coverage · v18 · 2026-12-10 · 6 × 8 and 188s door seals (coils)</footer>
+  <footer class="appver" id="appVer">All Seal Coverage · v19 · 2026-12-10 · renamed; fire seals labelled</footer>
 </div>
 
 <script>
@@ -329,6 +331,10 @@
     dp.forEach(function (d) { if (!list.some(function (x){ return x.id === d.id; })) list.push(d); });
     return list;
   }
+
+  // seal types labelled "Fire seals" under their title, on screen and on the printout
+  var FIRE_SEALS = ["20x2", "25x2", "flipper", "15x2", "188s"];
+  function isFire(p) { return FIRE_SEALS.indexOf(p.id) >= 0; }
 
   var state = load();
   function load() {
@@ -442,7 +448,7 @@
 
       card.innerHTML =
         '<div class="chead">' +
-          '<div><span class="badge">' + p.badge + '</span><div class="cname">' + p.name + '</div></div>' +
+          '<div><span class="badge">' + p.badge + '</span><div class="cname">' + p.name + '</div>' + (isFire(p) ? '<div class="cfire">Fire seals</div>' : '') + '</div>' +
           leafSVG(p) +
         '</div>' +
         edgesHtml +
@@ -493,7 +499,7 @@
   }
   function orderLines() {
     var out = [];
-    state.products.forEach(function (p) { var c = calc(p); if (c.units > 0) out.push({ name: p.name, badge: p.badge, unit: p.unit, units: c.units, cost: c.orderCost }); });
+    state.products.forEach(function (p) { var c = calc(p); if (c.units > 0) out.push({ name: p.name, badge: p.badge, unit: p.unit, units: c.units, cost: c.orderCost, fire: isFire(p) }); });
     return out;
   }
   function renderTotals() {
@@ -561,7 +567,7 @@
       any = true; oc += c.orderCost; mc += c.matCost; metres += c.metres;
       tally[p.unit === "lengths" ? "lengths" : p.unit === "coils" ? "coils" : "rolls"] += c.units;
       var toOrder = c.units + " " + unitWord(p.unit, c.units);
-      rows += "<tr><td>" + esc(p.name) + "</td><td class='n'>" + q + "</td><td class='n'>" + fmt(c.metres,2) + "</td><td class='n'>" + toOrder +
+      rows += "<tr><td>" + esc(p.name) + (isFire(p) ? "<span class='ps-fire'>Fire seals</span>" : "") + "</td><td class='n'>" + q + "</td><td class='n'>" + fmt(c.metres,2) + "</td><td class='n'>" + toOrder +
         "</td><td class='n'>" + perMetre(c.perM) + "</td><td class='n'>" + money(c.matCost) + "</td><td class='n'>" + money(c.orderCost) + "</td></tr>";
     });
     if (!any) { alert("Enter door quantities first, then print the summary."); return; }
@@ -569,14 +575,14 @@
     var date = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     var html =
       "<div class='ps-head'>" +
-        "<div class='ps-brand'><span class='ps-tfp'>TFP</span><span class='ps-bsub'>Intumescent Fire Seals</span></div>" +
+        "<div class='ps-brand'><span class='ps-tfp'>All Seal Coverage</span></div>" +
         "<div class='ps-doc'><div class='ps-title'>Seal Coverage — Material Takeoff</div>" +
           "<div class='ps-meta'>" + esc(date) + " · incl. 5% cutting allowance</div></div>" +
       "</div>" +
       "<div class='ps-order'><div class='ps-oh'>Rolls, coils &amp; lengths to order</div><ul>" +
         orderLines().map(function (x) {
           var uw = unitWord(x.unit, x.units);
-          return "<li><b>" + x.units + " × " + uw + "</b> — " + esc(x.name) + " <span>" + esc(x.badge) + "</span></li>";
+          return "<li><b>" + x.units + " × " + uw + "</b> — " + esc(x.name) + " <span>" + esc(x.badge) + (x.fire ? " · Fire seals" : "") + "</span></li>";
         }).join("") + "</ul></div>" +
       "<table><thead><tr><th>Seal type</th><th class='n'>Doors</th><th class='n'>Seal used (m)</th><th class='n'>To order</th>" +
         "<th class='n'>Price / m</th><th class='n'>Material</th><th class='n'>Order cost</th></tr></thead><tbody>" +
@@ -584,7 +590,7 @@
         "<tr class='tot'><td>Whole job</td><td class='n'></td><td class='n'>" + fmt(metres,2) + "</td><td class='n'>" + (ordUnits || "0") +
           "</td><td class='n'></td><td class='n'>" + money(mc) + "</td><td class='n'>" + money(oc) + "</td></tr>" +
       "</tbody></table>" +
-      "<div class='ps-foot'>TFP Seal Coverage · Material = value of seal used (metres × price/metre). Order cost = whole rolls/coils/lengths to buy × price. Prices exclude VAT &amp; delivery.</div>";
+      "<div class='ps-foot'>All Seal Coverage · Material = value of seal used (metres × price/metre). Order cost = whole rolls/coils/lengths to buy × price. Prices exclude VAT &amp; delivery.</div>";
     var pa = document.getElementById("printArea"); pa.innerHTML = html;
     setTimeout(function () { window.print(); }, 60);
   }
