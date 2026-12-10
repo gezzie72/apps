@@ -219,7 +219,7 @@
     <div class="head-main">
       <div class="eyebrow">Door Seal Estimator // Material Takeoff</div>
       <h1>TFP Seal Coverage Calculator</h1>
-      <p class="intro">Enter leaf dimensions and door quantities for each seal type to calculate metres of material required and rolls to order. A 5% cutting allowance is applied automatically.</p>
+      <p class="intro">Enter leaf dimensions and door quantities for each seal type to calculate metres of material required and rolls or coils to order. A 5% cutting allowance is applied automatically.</p>
     </div>
     <div class="head-actions">
       <button class="reset" id="setupBtn" type="button" aria-expanded="false" aria-controls="syncPanel">Setup</button>
@@ -287,9 +287,9 @@
   <div class="notes">
     <div class="note"><b>Note —</b> "Edges ×" is the number of leaf edges that use each dimension per doorset (e.g. 2 = both sides).</div>
     <div class="note"><b>Note —</b> 15×2 TFPS and Flipper TFPS door quantities are linked to the 25×2 TFPS quantity by default, since they are typically ordered against the same doorset run. Use "Independent qty" to override.</div>
-    <div class="note"><b>Note —</b> "Rolls/lengths to order" is rounded up to the nearest whole unit for practical purchasing; the exact calculated value is shown alongside it.</div>
+    <div class="note"><b>Note —</b> "Rolls/coils/lengths to order" is rounded up to the nearest whole unit for practical purchasing; the exact calculated value is shown alongside it.</div>
   </div>
-  <footer class="appver" id="appVer">TFP Seal Coverage · v17 · 2026-12-10 · version number in footer</footer>
+  <footer class="appver" id="appVer">TFP Seal Coverage · v18 · 2026-12-10 · 6 × 8 and 188s door seals (coils)</footer>
 </div>
 
 <script>
@@ -310,9 +310,24 @@
         { id:"15x2", name:"15 × 2 TFPS", badge:"200M ROLL", rollLen:200, unit:"rolls", qty:0, price:221.76, syncQty:true,
           edges:[ {lab:"Leaf height (mm)", size:2100, count:1} ] },
         { id:"flipper", name:"Flipper TFPS", badge:"2.1M LENGTHS", rollLen:2.1, unit:"lengths", qty:0, price:2.21, syncQty:true,
-          edges:[ {lab:"Leaf width (mm)", size:1000, count:2} ] }
+          edges:[ {lab:"Leaf width (mm)", size:1000, count:2} ] },
+        { id:"6x8", name:"6 × 8 Door Seal", badge:"160M COIL", rollLen:160, unit:"coils", qty:0, price:86.91,
+          edges:[ {lab:"Leaf width (mm)", size:1000, count:1}, {lab:"Leaf height (mm)", size:2100, count:2} ] },
+        { id:"188s", name:"188s Door Seal", badge:"91.4M COIL", rollLen:91.4, unit:"coils", qty:0, price:156.56,
+          edges:[ {lab:"Leaf width (mm)", size:1000, count:1}, {lab:"Leaf height (mm)", size:2100, count:2} ] }
       ]
     };
+  }
+
+  // Saved or synced data only lists the seal types it was saved with: add any newer
+  // default types it's missing (at the end, with default sizes, qty 0) and backfill prices.
+  function ensureProducts(list) {
+    var dp = defaults().products;
+    list.forEach(function (prod) {
+      if (prod.price == null) { var d = dp.filter(function (x){ return x.id === prod.id; })[0]; prod.price = d ? d.price : 0; }
+    });
+    dp.forEach(function (d) { if (!list.some(function (x){ return x.id === d.id; })) list.push(d); });
+    return list;
   }
 
   var state = load();
@@ -322,11 +337,7 @@
       if (raw) {
         var p = JSON.parse(raw);
         if (p && p.products && p.products.length) {
-          // backfill prices for state saved before prices existed
-          var dp = defaults().products;
-          p.products.forEach(function (prod) {
-            if (prod.price == null) { var d = dp.filter(function (x){ return x.id === prod.id; })[0]; prod.price = d ? d.price : 0; }
-          });
+          ensureProducts(p.products);   // backfill prices + add newer seal types
           return p;
         }
       }
@@ -362,6 +373,14 @@
     return { per: per, extra: extra, total: total, metres: metres, exact: exact, units: units,
              price: price, perM: perM, orderCost: orderCost, matCost: matCost };
   }
+  // "rolls" | "coils" | "lengths" → word for n of them, and the card label
+  function unitWord(unit, n) { var w = unit === "lengths" ? "length" : unit === "coils" ? "coil" : "roll"; return n === 1 ? w : w + "s"; }
+  function unitHeading(unit) { return unit === "lengths" ? "Lengths to order" : unit === "coils" ? "Coils to order" : "Rolls to order"; }
+  // "3 rolls + 2 coils + 10 lengths" from a {rolls, coils, lengths} tally
+  function unitsSummary(t) {
+    return ["rolls","coils","lengths"].filter(function (k){ return t[k] > 0; })
+      .map(function (k){ return t[k] + " " + unitWord(k, t[k]); }).join(" + ");
+  }
   function money(n) { return "£" + fmt((n || 0) + 0, 2); }
   function perMetre(n) { return "£" + fmt((n || 0) + 0, 4) + " /m"; }
   function fmt(n, dp) { dp = dp || 0; return (Math.round(n * Math.pow(10,dp)) / Math.pow(10,dp)).toLocaleString(undefined, {minimumFractionDigits:dp, maximumFractionDigits:dp}); }
@@ -385,7 +404,7 @@
       var c = calc(p);
       var isSynced = !!p.syncQty;
       var qtyVal = effQty(p);
-      var unitLabel = p.unit === "lengths" ? "Lengths to order" : "Rolls to order";
+      var unitLabel = unitHeading(p.unit);
 
       var edgesHtml = p.edges.map(function (e, ei) {
         return '<div class="edge">' +
@@ -413,12 +432,12 @@
       var card = document.createElement("div");
       card.className = "card";
       card.dataset.pid = p.id;
-      var unitWord = p.unit === "lengths" ? "length" : "roll";
+      var uWord = unitWord(p.unit, 1);
       var priceBlock =
         '<div class="edge" style="grid-template-columns:1fr">' +
-          '<div><div class="flab">Price per ' + unitWord + ' (£)</div>' +
+          '<div><div class="flab">Price per ' + uWord + ' (£)</div>' +
             '<input class="in" type="number" min="0" step="0.01" inputmode="decimal" value="' + (p.price || 0) +
-              '" data-p="'+pi+'" data-f="price" aria-label="'+p.name+' price per '+unitWord+'"></div>' +
+              '" data-p="'+pi+'" data-f="price" aria-label="'+p.name+' price per '+uWord+'"></div>' +
         '</div>';
 
       card.innerHTML =
@@ -479,24 +498,21 @@
   }
   function renderTotals() {
     var el = document.getElementById("jobTotal"); if (!el) return;
-    var oc = 0, mc = 0, rolls = 0, lengths = 0, metres = 0, lines = 0;
+    var oc = 0, mc = 0, metres = 0, lines = 0, tally = {rolls:0, coils:0, lengths:0};
     state.products.forEach(function (p) {
       var c = calc(p);
       oc += c.orderCost; mc += c.matCost; metres += c.metres;
-      if (p.unit === "lengths") lengths += c.units; else rolls += c.units;
+      tally[p.unit === "lengths" ? "lengths" : p.unit === "coils" ? "coils" : "rolls"] += c.units;
       if (c.units > 0) lines++;
     });
-    var ordUnits = (rolls ? rolls + " roll" + (rolls === 1 ? "" : "s") : "") +
-                   (rolls && lengths ? " + " : "") +
-                   (lengths ? lengths + " length" + (lengths === 1 ? "" : "s") : "") || "0";
+    var ordUnits = unitsSummary(tally) || "0";
     var ol = orderLines();
     var olHtml = ol.length
-      ? '<div class="total-order"><div class="to-h">Rolls / lengths to order</div><ul>' +
+      ? '<div class="total-order"><div class="to-h">Rolls, coils &amp; lengths to order</div><ul>' +
           ol.map(function (x) {
-            var uw = x.unit === "lengths" ? ("length" + (x.units === 1 ? "" : "s")) : ("roll" + (x.units === 1 ? "" : "s"));
             return '<li><b>' + x.units + ' × ' + esc(x.name) + '</b> <span class="to-spec">' + esc(x.badge) + '</span> <span class="to-cost">' + money(x.cost) + '</span></li>';
           }).join("") + '</ul></div>'
-      : '<div class="total-order"><div class="to-h">Rolls / lengths to order</div><p class="to-empty">Enter door quantities to see what to order.</p></div>';
+      : '<div class="total-order"><div class="to-h">Rolls, coils &amp; lengths to order</div><p class="to-empty">Enter door quantities to see what to order.</p></div>';
     el.innerHTML =
       '<div class="total-head"><span class="total-title">Whole-job total</span>' +
         '<span class="total-sub">' + lines + ' seal type' + (lines === 1 ? "" : "s") + ' to order · incl. 5% cutting allowance</span></div>' +
@@ -538,19 +554,18 @@
 
   function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
   function printSummary() {
-    var rows = "", oc = 0, mc = 0, metres = 0, rolls = 0, lengths = 0, any = false;
+    var rows = "", oc = 0, mc = 0, metres = 0, tally = {rolls:0, coils:0, lengths:0}, any = false;
     state.products.forEach(function (p) {
       var c = calc(p), q = effQty(p);
       if (q <= 0 && c.units <= 0) return;      // skip seal types not on this job
       any = true; oc += c.orderCost; mc += c.matCost; metres += c.metres;
-      if (p.unit === "lengths") lengths += c.units; else rolls += c.units;
-      var toOrder = c.units + " " + (p.unit === "lengths" ? ("length" + (c.units === 1 ? "" : "s")) : ("roll" + (c.units === 1 ? "" : "s")));
+      tally[p.unit === "lengths" ? "lengths" : p.unit === "coils" ? "coils" : "rolls"] += c.units;
+      var toOrder = c.units + " " + unitWord(p.unit, c.units);
       rows += "<tr><td>" + esc(p.name) + "</td><td class='n'>" + q + "</td><td class='n'>" + fmt(c.metres,2) + "</td><td class='n'>" + toOrder +
         "</td><td class='n'>" + perMetre(c.perM) + "</td><td class='n'>" + money(c.matCost) + "</td><td class='n'>" + money(c.orderCost) + "</td></tr>";
     });
     if (!any) { alert("Enter door quantities first, then print the summary."); return; }
-    var ordUnits = (rolls ? rolls + " roll" + (rolls === 1 ? "" : "s") : "") + (rolls && lengths ? " + " : "") +
-                   (lengths ? lengths + " length" + (lengths === 1 ? "" : "s") : "");
+    var ordUnits = unitsSummary(tally);
     var date = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     var html =
       "<div class='ps-head'>" +
@@ -558,9 +573,9 @@
         "<div class='ps-doc'><div class='ps-title'>Seal Coverage — Material Takeoff</div>" +
           "<div class='ps-meta'>" + esc(date) + " · incl. 5% cutting allowance</div></div>" +
       "</div>" +
-      "<div class='ps-order'><div class='ps-oh'>Rolls / lengths to order</div><ul>" +
+      "<div class='ps-order'><div class='ps-oh'>Rolls, coils &amp; lengths to order</div><ul>" +
         orderLines().map(function (x) {
-          var uw = x.unit === "lengths" ? ("length" + (x.units === 1 ? "" : "s")) : ("roll" + (x.units === 1 ? "" : "s"));
+          var uw = unitWord(x.unit, x.units);
           return "<li><b>" + x.units + " × " + uw + "</b> — " + esc(x.name) + " <span>" + esc(x.badge) + "</span></li>";
         }).join("") + "</ul></div>" +
       "<table><thead><tr><th>Seal type</th><th class='n'>Doors</th><th class='n'>Seal used (m)</th><th class='n'>To order</th>" +
@@ -569,7 +584,7 @@
         "<tr class='tot'><td>Whole job</td><td class='n'></td><td class='n'>" + fmt(metres,2) + "</td><td class='n'>" + (ordUnits || "0") +
           "</td><td class='n'></td><td class='n'>" + money(mc) + "</td><td class='n'>" + money(oc) + "</td></tr>" +
       "</tbody></table>" +
-      "<div class='ps-foot'>TFP Seal Coverage · Material = value of seal used (metres × price/metre). Order cost = whole rolls/lengths to buy × price. Prices exclude VAT &amp; delivery.</div>";
+      "<div class='ps-foot'>TFP Seal Coverage · Material = value of seal used (metres × price/metre). Order cost = whole rolls/coils/lengths to buy × price. Prices exclude VAT &amp; delivery.</div>";
     var pa = document.getElementById("printArea"); pa.innerHTML = html;
     setTimeout(function () { window.print(); }, 60);
   }
@@ -616,7 +631,7 @@
   function renderEnc(){ var setb = $("ghPassSet"); if(setb) setb.textContent = SYNC_PASS ? "Update passphrase" : "Encrypt cloud copy"; var clr = $("ghPassClear"); if(clr) clr.style.display = SYNC_PASS ? "" : "none"; var st = $("encStatus"); if(st){ st.textContent = SYNC_PASS ? "On 🔒" : "Off — plain text"; st.style.color = SYNC_PASS ? "var(--good)" : "var(--red)"; } }
   function getState() { state.updatedAt = state.updatedAt || Date.now(); return state; }
   function applyRemote(remote) {
-    if (remote.products && remote.products.length) state.products = remote.products;
+    if (remote.products && remote.products.length) state.products = ensureProducts(remote.products);
     state.updatedAt = remote.updatedAt || Date.now();
     try { localStorage.setItem(LS, JSON.stringify(state)); } catch (e) {}
     renderCards();
