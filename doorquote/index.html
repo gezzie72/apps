@@ -125,6 +125,9 @@
   .collectrow{display:flex;align-items:center;gap:9px;margin-top:12px;cursor:pointer;font-size:14px;font-weight:600}
   .collectrow input{width:18px;height:18px;flex:0 0 auto;accent-color:var(--accent2,#4ade80)}
   .collectrow .hint{color:var(--faint);font-weight:400}
+  .validhint{font-size:12px;color:var(--muted);margin-top:5px}
+  .validhint b{color:var(--text)}
+  .validhint .ext{color:var(--accent2);font-weight:600}
   /* backup reminder banner */
   .backupbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
     background:rgba(255,183,77,.12);border:1px solid rgba(255,183,77,.45);
@@ -464,6 +467,9 @@
       <div class="field"><label>Customer email <span style="color:var(--faint);font-weight:400">— for the Email button</span></label><input id="qEmail" type="email" placeholder="customer@example.com"></div>
       <div class="field"><label>Project / Site</label><input id="qProject" placeholder="e.g. Door set — Level 2"></div>
       <div class="field"><label>Date</label><input id="qDate" type="date"></div>
+      <div class="field"><label>Extend validity by <span style="color:var(--faint);font-weight:400">— extra days, on top of the standard 30</span></label>
+        <input id="qValidExtra" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
+        <div class="validhint" id="qValidHint"></div></div>
     </div>
   </div>
 
@@ -578,6 +584,10 @@ const DEFAULT_TERMS_PAYMENT = [
 const termsGeneral = () => (company.terms && Array.isArray(company.terms.general)) ? company.terms.general : DEFAULT_TERMS_GENERAL;
 const termsPayment = () => (company.terms && Array.isArray(company.terms.payment)) ? company.terms.payment : DEFAULT_TERMS_PAYMENT;
 const QUOTE_VALID_DAYS = 30;   // how long a quotation stays valid (used on the quote footer and the Chase letter)
+// Per-quote extension: quote.validExtra extra days on top of the standard 30 (your discretion).
+function quoteValidExtra(q){ const n = Math.floor(Number(q && q.validExtra)); return n > 0 ? n : 0; }
+function quoteValidDays(q){ return QUOTE_VALID_DAYS + quoteValidExtra(q); }
+function quoteValidUntil(q){ if(!q || !q.date) return null; const d = new Date(q.date); d.setDate(d.getDate()+quoteValidDays(q)); return d; }
 const CHASE_SIGNATORY = "Geraint";   // who the follow-up / chase letter is signed from
 // Build the follow-up ("chase") cover letter shown above the quote details on the Chase print.
 function chaseLetterHTML(){
@@ -585,11 +595,12 @@ function chaseLetterHTML(){
   const greet = cust ? "Dear "+esc(cust)+"," : "Dear Sir or Madam,";
   const ref = quote.ref || "";
   const dateStr = quote.date ? new Date(quote.date).toLocaleDateString("en-GB") : "";
-  let validLine = "This quotation remains valid for "+QUOTE_VALID_DAYS+" days from the date above.";
-  if(quote.date){
-    const until = new Date(quote.date); until.setDate(until.getDate()+QUOTE_VALID_DAYS);
-    validLine = "This quotation remains valid for "+QUOTE_VALID_DAYS+" days from the quote date — up to <b>"+
-                until.toLocaleDateString("en-GB")+"</b>.";
+  const vDays = quoteValidDays(quote), until = quoteValidUntil(quote), extended = quoteValidExtra(quote) > 0;
+  let validLine = "This quotation remains valid for "+vDays+" days from the date above.";
+  if(until){
+    validLine = extended
+      ? "We're pleased to extend this quotation — it now remains valid until <b>"+until.toLocaleDateString("en-GB")+"</b> ("+vDays+" days from the quote date)."
+      : "This quotation remains valid for "+vDays+" days from the quote date — up to <b>"+until.toLocaleDateString("en-GB")+"</b>.";
   }
   const refBit = ref ? " (ref <b>"+esc(ref)+"</b>"+(dateStr?", dated "+esc(dateStr):"")+")" : (dateStr?" (dated "+esc(dateStr)+")":"");
   return "<p>"+esc(greet)+"</p>"
@@ -664,6 +675,7 @@ function fixQuote(q){
   if(typeof q.notes !== "string") q.notes = "";
   if(!("savedId" in q)) q.savedId = null;
   if(typeof q.locked !== "boolean") q.locked = false;
+  q.validExtra = quoteValidExtra(q);            // extra validity days (0 = standard 30)
   return q;
 }
 // Local calendar date (YYYY-MM-DD) — avoids the UTC off-by-one that
@@ -677,7 +689,7 @@ function blankQuote(){
   const deliv = (company && Number.isFinite(company.defaultDelivery)) ? company.defaultDelivery : 30;
   return { customer:"", ref:"", email:"", project:"", date:todayLocal(),
            delivery:deliv, vatRate:(quote?quote.vatRate:20), vatOn:(quote?quote.vatOn:true),
-           invoiceNo:"", trackingNo:"", collected:false, notes:"", lines:[], savedId:null, locked:false };
+           invoiceNo:"", trackingNo:"", collected:false, notes:"", validExtra:0, lines:[], savedId:null, locked:false };
 }
 function _putCat(){ try{ localStorage.setItem(LS_CAT, JSON.stringify(catalogue)); }catch(e){ toast("⚠ Save failed"); } }
 function _putQuotes(){ try{ localStorage.setItem(LS_QUOTES, JSON.stringify(savedQuotes)); }catch(e){ toast("⚠ Save failed"); } }
@@ -730,12 +742,21 @@ function syncDelivUI(){
   const btn = $("delivTbcBtn");
   if(btn){ btn.classList.toggle("on", on); btn.textContent = on ? "TBC ✓" : "TBC"; btn.title = on ? "Delivery is TBC — click to enter a price" : "Set delivery to TBC"; }
 }
+function renderValidHint(){
+  const el = $("qValidHint"); if(!el) return;
+  const days = quoteValidDays(quote), u = quoteValidUntil(quote), extra = quoteValidExtra(quote);
+  el.innerHTML = "Valid for <b>"+days+" days</b>"+(u?" — until <b>"+u.toLocaleDateString("en-GB")+"</b>":"")
+    + (extra ? ' <span class="ext">(30 + '+extra+' extended)</span>' : "");
+}
 function bindQuoteFields(){
   $("qCustomer").value = quote.customer||"";
   $("qRef").value = quote.ref||"";
   $("qEmail").value = quote.email||"";
   $("qProject").value = quote.project||"";
   $("qDate").value = quote.date||"";
+  $("qValidExtra").value = quoteValidExtra(quote) || "";
+  $("qValidExtra").oninput = e=>{ quote.validExtra = Math.max(0, Math.floor(Number(e.target.value)||0)); saveQuote(); renderValidHint(); };
+  renderValidHint();
   $("qInvoice").value = quote.invoiceNo||"";
   $("qTracking").value = quote.trackingNo||"";
   $("qCollected").checked = !!quote.collected;
@@ -746,7 +767,7 @@ function bindQuoteFields(){
   $("qNotes").value = quote.notes||"";
   const map = {qRef:"ref",qEmail:"email",qProject:"project",qDate:"date",qInvoice:"invoiceNo",qTracking:"trackingNo",qNotes:"notes"};
   Object.entries(map).forEach(([el,key])=>{
-    $(el).oninput = e=>{ quote[key]=e.target.value; saveQuote(); };
+    $(el).oninput = e=>{ quote[key]=e.target.value; saveQuote(); if(key==="date") renderValidHint(); };
   });
   // customer field: set the value AND auto-fill the email from the directory for a known name
   $("qCustomer").oninput = e=>{
@@ -1616,7 +1637,8 @@ function doPrint(chase){
   // footer: company contact line + a standard validity note
   const foot = [company.name, company.contact].filter(Boolean).join("  ·  ");
   $("printFoot").innerHTML = (foot ? esc(foot)+"<br>" : "") +
-    "This quotation is valid for "+QUOTE_VALID_DAYS+" days from the date above. Prices in GBP. E&amp;OE.";
+    (()=>{ const u = quoteValidUntil(quote);
+      return "This quotation is valid for "+quoteValidDays(quote)+" days from the date above"+(u?" (until "+u.toLocaleDateString("en-GB")+")":"")+". Prices in GBP. E&amp;OE."; })();
   // static VAT rate for print + refresh rows so unit prices show formatted £ values
   document.querySelector(".vatrate-print").textContent = (Number(quote.vatRate)||0);
   renderLines();
@@ -2257,7 +2279,7 @@ if(GH.connected && GH.auto) syncPull(false, true).catch(()=>{});
 
 window.addEventListener("error",e=>{ try{ toast("⚠ "+(e.message||e.type)); }catch{} });
 
-const VERSION = "v72 · 2026-12-10 · sales report: won / open / lost colours on every chart";
+const VERSION = "v73 · 2026-12-14 · extend a quote's validity";
 $("ver").textContent = VERSION;
 
 /* PWA service worker — auto-update: when a new version activates, reload once
