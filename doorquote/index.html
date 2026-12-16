@@ -126,6 +126,10 @@
   .collectrow input{width:18px;height:18px;flex:0 0 auto;accent-color:var(--accent2,#4ade80)}
   .collectrow .hint{color:var(--faint);font-weight:400}
   .validhint{font-size:12px;color:var(--muted);margin-top:5px}
+  .revrow{display:flex;gap:8px;align-items:center}
+  .revrow input{flex:1;min-width:0}
+  .revrow .btn{white-space:nowrap;flex:none}
+  .stbadge.sup{background:color-mix(in srgb,var(--muted) 22%,transparent);color:var(--muted)}
   .validhint b{color:var(--text)}
   .validhint .ext{color:var(--accent2);font-weight:600}
   /* backup reminder banner */
@@ -464,6 +468,10 @@
     <div class="grid2">
       <div class="field"><label>Customer / Company</label><input id="qCustomer" placeholder="Customer name" list="custList" autocomplete="off"><datalist id="custList"></datalist></div>
       <div class="field"><label>Quote reference</label><input id="qRef" placeholder="e.g. Q-1042"></div>
+      <div class="field"><label>Revision <span style="color:var(--faint);font-weight:400">— 0 = original</span></label>
+        <div class="revrow"><input id="qRev" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
+          <button class="btn small" type="button" id="newRevBtn" title="Keep this version as it is and start the next revision (Rev 1, Rev 2…)">＋ New revision</button></div>
+        <div class="validhint" id="qRevHint"></div></div>
       <div class="field"><label>Customer email <span style="color:var(--faint);font-weight:400">— for the Email button</span></label><input id="qEmail" type="email" placeholder="customer@example.com"></div>
       <div class="field"><label>Project / Site</label><input id="qProject" placeholder="e.g. Door set — Level 2"></div>
       <div class="field"><label>Date</label><input id="qDate" type="date"></div>
@@ -593,7 +601,7 @@ const CHASE_SIGNATORY = "Geraint";   // who the follow-up / chase letter is sign
 function chaseLetterHTML(){
   const cust = (quote.customer||"").trim();
   const greet = cust ? "Dear "+esc(cust)+"," : "Dear Sir or Madam,";
-  const ref = quote.ref || "";
+  const ref = refFull(quote);
   const dateStr = quote.date ? new Date(quote.date).toLocaleDateString("en-GB") : "";
   const vDays = quoteValidDays(quote), until = quoteValidUntil(quote), extended = quoteValidExtra(quote) > 0;
   let validLine = "This quotation remains valid for "+vDays+" days from the date above.";
@@ -676,6 +684,7 @@ function fixQuote(q){
   if(!("savedId" in q)) q.savedId = null;
   if(typeof q.locked !== "boolean") q.locked = false;
   q.validExtra = quoteValidExtra(q);            // extra validity days (0 = standard 30)
+  q.rev = quoteRev(q);                          // revision number (0 = original)
   return q;
 }
 // Local calendar date (YYYY-MM-DD) — avoids the UTC off-by-one that
@@ -689,7 +698,7 @@ function blankQuote(){
   const deliv = (company && Number.isFinite(company.defaultDelivery)) ? company.defaultDelivery : 30;
   return { customer:"", ref:"", email:"", project:"", date:todayLocal(),
            delivery:deliv, vatRate:(quote?quote.vatRate:20), vatOn:(quote?quote.vatOn:true),
-           invoiceNo:"", trackingNo:"", collected:false, notes:"", validExtra:0, lines:[], savedId:null, locked:false };
+           invoiceNo:"", trackingNo:"", collected:false, notes:"", validExtra:0, rev:0, lines:[], savedId:null, locked:false };
 }
 function _putCat(){ try{ localStorage.setItem(LS_CAT, JSON.stringify(catalogue)); }catch(e){ toast("⚠ Save failed"); } }
 function _putQuotes(){ try{ localStorage.setItem(LS_QUOTES, JSON.stringify(savedQuotes)); }catch(e){ toast("⚠ Save failed"); } }
@@ -742,6 +751,30 @@ function syncDelivUI(){
   const btn = $("delivTbcBtn");
   if(btn){ btn.classList.toggle("on", on); btn.textContent = on ? "TBC ✓" : "TBC"; btn.title = on ? "Delivery is TBC — click to enter a price" : "Set delivery to TBC"; }
 }
+function renderRevHint(){
+  const el = $("qRevHint"); if(!el) return;
+  const n = quoteRev(quote);
+  el.innerHTML = n ? "Prints as <b>"+esc(refFull(quote))+"</b>" : "Original quote — use <b>New revision</b> when the customer asks for changes";
+}
+// Keep this version as it is (saved) and start the next revision: same reference, Rev +1, dated today.
+function newRevision(){
+  if(!quote.lines.length && !quote.customer && !quote.ref){ toast("Nothing to revise yet"); return; }
+  const k = refKey(quote.ref);
+  const next = Math.max(quoteRev(quote), ...savedQuotes.filter(x=>k && refKey(x.ref)===k).map(quoteRev)) + 1;
+  const label = (quote.ref||"this quote").trim();
+  if(!confirm("Create Rev "+next+" of "+label+"?\n\nThe current version stays saved as it is. A new copy marked Rev "+next+", dated today, is saved alongside it for you to edit.")) return;
+  // make sure the version being revised is kept (saved, unless it's locked and unchanged)
+  const cur = quote.savedId ? savedQuotes.find(x=>x.savedId===quote.savedId) : null;
+  if(!cur) saveCurrentQuote();
+  else if(!cur.locked) saveCurrentQuote();
+  const rev = fixQuote(JSON.parse(JSON.stringify(quote)));
+  rev.rev = next; rev.date = todayLocal(); rev.savedId = null; rev.locked = false;
+  rev.status = "open"; rev.invoiceNo = ""; rev.trackingNo = ""; rev.collected = false; rev.validExtra = 0;
+  delete rev.created; delete rev.updated;
+  quote = rev; saveQuote(); saveCurrentQuote();
+  bindQuoteFields(); renderLines();
+  toast("Created "+refFull(quote)+" — make your changes, then Save");
+}
 function renderValidHint(){
   const el = $("qValidHint"); if(!el) return;
   const days = quoteValidDays(quote), u = quoteValidUntil(quote), extra = quoteValidExtra(quote);
@@ -754,6 +787,10 @@ function bindQuoteFields(){
   $("qEmail").value = quote.email||"";
   $("qProject").value = quote.project||"";
   $("qDate").value = quote.date||"";
+  $("qRev").value = quoteRev(quote) || "";
+  $("qRev").oninput = e=>{ quote.rev = Math.max(0, Math.floor(Number(e.target.value)||0)); saveQuote(); renderRevHint(); };
+  $("newRevBtn").onclick = newRevision;
+  renderRevHint();
   $("qValidExtra").value = quoteValidExtra(quote) || "";
   $("qValidExtra").oninput = e=>{ quote.validExtra = Math.max(0, Math.floor(Number(e.target.value)||0)); saveQuote(); renderValidHint(); };
   renderValidHint();
@@ -767,7 +804,7 @@ function bindQuoteFields(){
   $("qNotes").value = quote.notes||"";
   const map = {qRef:"ref",qEmail:"email",qProject:"project",qDate:"date",qInvoice:"invoiceNo",qTracking:"trackingNo",qNotes:"notes"};
   Object.entries(map).forEach(([el,key])=>{
-    $(el).oninput = e=>{ quote[key]=e.target.value; saveQuote(); if(key==="date") renderValidHint(); };
+    $(el).oninput = e=>{ quote[key]=e.target.value; saveQuote(); if(key==="date") renderValidHint(); if(key==="ref") renderRevHint(); };
   });
   // customer field: set the value AND auto-fill the email from the directory for a known name
   $("qCustomer").oninput = e=>{
@@ -1194,7 +1231,16 @@ function bindOverlayClose(){
 }
 
 /* ---------- saved quotes library ---------- */
-const quoteName = q => (q.ref || q.customer || q.project || "Untitled quote").trim() || "Untitled quote";
+// Revisions: q.rev = 0 for the original, 1, 2… for "Rev 1", "Rev 2"… of the same quote reference.
+function quoteRev(q){ const n = Math.floor(Number(q && q.rev)); return n > 0 ? n : 0; }
+function refFull(q){ const r = (q && q.ref || "").trim(), n = quoteRev(q); return r ? r + (n ? " Rev " + n : "") : (n ? "Rev " + n : ""); }
+const refKey = r => (r||"").trim().toLowerCase();
+// an older revision: a saved quote with the same reference has a higher revision number
+function isSuperseded(q){ const k = refKey(q.ref); if(!k) return false; const n = quoteRev(q);
+  return savedQuotes.some(x => x !== q && x.savedId !== q.savedId && refKey(x.ref) === k && quoteRev(x) > n); }
+// quotes that count in the sales figures: older revisions are left out so a revised quote isn't counted twice
+function statQuotes(){ return savedQuotes.filter(q => !isSuperseded(q)); }
+const quoteName = q => (refFull(q) || q.customer || q.project || "Untitled quote").trim() || "Untitled quote";
 
 function saveCurrentQuote(){
   if(!quote.lines.length && !quote.customer && !quote.ref){ toast("Nothing to save yet"); return; }
@@ -1301,7 +1347,7 @@ function setQuoteStatus(id, status){
 window.setQuoteStatus = setQuoteStatus;
 function salesSummary(){
   let won=0,lost=0,open=0,wonN=0,lostN=0,openN=0,wonCost=0;
-  savedQuotes.forEach(q=>{ const t=computeTotals(q), v=t.sub, s=qStatus(q);
+  statQuotes().forEach(q=>{ const t=computeTotals(q), v=t.sub, s=qStatus(q);
     if(s==="won"){won+=v;wonCost+=t.cost;wonN++;} else if(s==="lost"){lost+=v;lostN++;} else {open+=v;openN++;} });
   const decided=wonN+lostN;
   const wonProfit=won-wonCost;
@@ -1331,7 +1377,7 @@ function salesSummaryHtml(){
 /* top items by quantity — across all saved quotes, or only WON quotes */
 function topItems(onlyWon){
   const map = {};
-  savedQuotes.forEach(q=>{
+  statQuotes().forEach(q=>{
     const st = qStatus(q);
     if(onlyWon && st!=="won") return;
     (q.lines||[]).forEach(l=>{
@@ -1347,7 +1393,7 @@ function topItems(onlyWon){
 /* spend per customer — goods only (excludes delivery & VAT) */
 function spendByCustomer(){
   const map = {};
-  savedQuotes.forEach(q=>{
+  statQuotes().forEach(q=>{
     const nm = (q.customer||"").trim() || "—";
     const m = map[nm] || (map[nm] = {name:nm, total:0, won:0, open:0, lost:0});
     const v = computeTotals(q).sub;
@@ -1454,8 +1500,9 @@ function quoteRowHtml(q){
   const sub = [q.customer, q.project, when].filter(Boolean).join("  ·  ") || "—";
   const cur = q.savedId===quote.savedId ? ' <span class="stdtag">loaded</span>' : "";
   const st = qStatus(q);
-  const badge = st==="won" ? ' <span class="stbadge won">Won</span>'
-              : st==="lost" ? ' <span class="stbadge lost">Lost</span>' : "";
+  const badge = (st==="won" ? ' <span class="stbadge won">Won</span>'
+              : st==="lost" ? ' <span class="stbadge lost">Lost</span>' : "")
+              + (isSuperseded(q) ? ' <span class="stbadge sup" title="A later revision of this quote exists — left out of the sales figures">Superseded</span>' : "");
   let inds = "";
   if(st==="won"){
     const inv=(q.invoiceNo||"").trim(), trk=(q.trackingNo||"").trim(), coll=!!q.collected;
@@ -1491,6 +1538,7 @@ function duplicateSaved(id){
   const copy = fixQuote(JSON.parse(JSON.stringify(q)));
   copy.savedId = uid(); copy.created = copy.updated = Date.now();
   copy.ref = (q.ref||"") + " (copy)";
+  copy.rev = 0;                                          // a copy is a new quote, not a revision
   copy.locked = false;                                   // a duplicate is editable
   savedQuotes.push(copy); saveQuotes(); openQuotesList();
   toast("Duplicated");
@@ -1530,7 +1578,7 @@ function emailQuote(){
       }).join("\n")
     : "  (no items)";
   const body =
-`${co ? co+"\n\n" : ""}Quotation${quote.ref ? " "+quote.ref : ""}${quote.date ? " — "+new Date(quote.date).toLocaleDateString("en-GB") : ""}
+`${co ? co+"\n\n" : ""}Quotation${refFull(quote) ? " "+refFull(quote) : ""}${quote.date ? " — "+new Date(quote.date).toLocaleDateString("en-GB") : ""}
 ${quote.customer ? "For: "+quote.customer+"\n" : ""}${quote.project ? "Project: "+quote.project+"\n" : ""}
 Items:
 ${lines}
@@ -1545,7 +1593,7 @@ ${company.contact ? "\n"+company.contact : ""}${(()=>{
     if(tp.length) s += (tg.length?"\n\n":"") + tp.map(t=>"- "+t).join("\n");
     return s;
   })()}`;
-  const subject = `Quotation${quote.ref ? " "+quote.ref : ""}${co ? " — "+co : ""}`;
+  const subject = `Quotation${refFull(quote) ? " "+refFull(quote) : ""}${co ? " — "+co : ""}`;
   const to = (quote.email||"").trim();
   const href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   window.location.href = href;
@@ -1587,7 +1635,7 @@ function imgsReady(root){ return Promise.all([...root.querySelectorAll("img[src]
 
 // A tidy default filename for the browser's "Save as PDF" (it uses document.title).
 function pdfFileName(){
-  const bits = ["Door", (quote.ref||"Quote"), (quote.customer||"")].filter(Boolean).join(" ");
+  const bits = ["Door", (refFull(quote)||"Quote"), (quote.customer||"")].filter(Boolean).join(" ");
   return bits.replace(/[\\/:*?"<>|]+/g," ").replace(/\s+/g," ").trim() || "Door Quote";
 }
 // Explicit "Save as PDF" — same native sheet as Print, but nudges the user to
@@ -1617,7 +1665,7 @@ function doPrint(chase){
   $("phCust").textContent = quote.customer || "—";
   $("phProj").textContent = quote.project || "";
   $("phCustEmail").textContent = quote.email || "";
-  $("phRef").textContent = quote.ref || "—";
+  $("phRef").textContent = refFull(quote) || "—";
   $("phDate").textContent = quote.date ? new Date(quote.date).toLocaleDateString("en-GB") : "";
   // chase mode: flag the title and drop in the follow-up cover letter; normal print clears it
   $("phTitle").textContent = chase ? "QUOTATION · REMINDER" : "QUOTATION";
@@ -2279,7 +2327,7 @@ if(GH.connected && GH.auto) syncPull(false, true).catch(()=>{});
 
 window.addEventListener("error",e=>{ try{ toast("⚠ "+(e.message||e.type)); }catch{} });
 
-const VERSION = "v73 · 2026-12-14 · extend a quote's validity";
+const VERSION = "v74 · 2026-12-16 · quote revisions (Rev 1, Rev 2…)";
 $("ver").textContent = VERSION;
 
 /* PWA service worker — auto-update: when a new version activates, reload once
